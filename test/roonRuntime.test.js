@@ -1,6 +1,7 @@
 import { beforeEach, afterEach, expect, test, vi } from 'vitest';
 import fs from 'fs';
 import fsPromises from 'fs/promises';
+import path from 'path';
 import RoonApi from 'node-roon-api';
 
 vi.mock('electron', () => {
@@ -102,7 +103,7 @@ test('lets the runtime override the extension identity', async () => {
 test('reads and atomically writes config.json in the supplied data directory', async () => {
   options.get_persisted_state();
   expect(fs.readFileSync).toHaveBeenCalledWith(
-    `${runtime.dataDirectory}/config.json`,
+    path.join(runtime.dataDirectory, 'config.json'),
     'utf8'
   );
   options.set_persisted_state(persistedState(tokens));
@@ -111,12 +112,12 @@ test('reads and atomically writes config.json in the supplied data directory', a
     recursive: true,
   });
   expect(fsPromises.writeFile.mock.calls[0][0]).toBe(
-    `${runtime.dataDirectory}/config.json.tmp`
+    path.join(runtime.dataDirectory, 'config.json.tmp')
   );
   expect(fsPromises.writeFile.mock.calls[0][2]).toBe('utf8');
   expect(fsPromises.rename).toHaveBeenCalledWith(
-    `${runtime.dataDirectory}/config.json.tmp`,
-    `${runtime.dataDirectory}/config.json`
+    path.join(runtime.dataDirectory, 'config.json.tmp'),
+    path.join(runtime.dataDirectory, 'config.json')
   );
 });
 
