@@ -735,6 +735,9 @@
       crossorigin
     ></script>
 
+    <!-- Browser transport for window.roon (no-op inside Electron) -->
+    <script type="module" src="./webBridge.js"></script>
+
     <!-- Main application JavaScript -->
     <script type="module" src="./index.js"></script>
   </body>

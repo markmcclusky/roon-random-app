@@ -29,6 +29,9 @@ export default [
         __dirname: 'readonly',
         __filename: 'readonly',
         global: 'readonly',
+        // Web platform globals available in browsers and Node 18+
+        URL: 'readonly',
+        fetch: 'readonly',
         // Browser globals for renderer
         window: 'readonly',
         document: 'readonly',

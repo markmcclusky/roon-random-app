@@ -79,6 +79,26 @@ test('uses the supplied app version and unchanged extension identity', () => {
   expect(options.extension_id).toBe('com.markmcc.roonrandom');
 });
 
+test('lets the runtime override the extension identity', async () => {
+  vi.resetModules();
+  RoonApi.mockClear();
+  const service = await import('../roonService.js');
+  service.initialize(
+    { get: vi.fn() },
+    {
+      ...runtime,
+      extensionIdentity: {
+        extension_id: 'com.markmcc.roonrandom.web',
+        display_name: 'Roon Random Album (Web)',
+      },
+    }
+  );
+  const webOptions = RoonApi.mock.calls[0][0];
+  expect(webOptions.extension_id).toBe('com.markmcc.roonrandom.web');
+  expect(webOptions.display_name).toBe('Roon Random Album (Web)');
+  expect(webOptions.publisher).toBe('Mark McClusky');
+});
+
 test('reads and atomically writes config.json in the supplied data directory', async () => {
   options.get_persisted_state();
   expect(fs.readFileSync).toHaveBeenCalledWith(

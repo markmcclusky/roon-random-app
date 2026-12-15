@@ -412,6 +412,7 @@ export function getZoneNowPlaying(zoneId) {
 function createRoonApi() {
   return new RoonApi({
     ...EXTENSION_CONFIG,
+    ...runtime.extensionIdentity,
     display_version: runtime.appVersion,
 
     // Persist the pairing token + paired_core_id in userData/config.json
@@ -2327,7 +2328,8 @@ export function switchConnectionMode(mode, host = null, port = 9330) {
  * @param {Object} runtimeAdapter - Required capabilities:
  *   dataDirectory {string}, appVersion {string},
  *   safeStorage {Object} (Electron-compatible; isEncryptionAvailable() may return false),
- *   emit {Function} (payload => void) sends events to connected UIs
+ *   emit {Function} (payload => void) sends events to connected UIs,
+ *   extensionIdentity {Object} (optional) overrides extension_id/display_name
  */
 export function initialize(storeInstance, runtimeAdapter) {
   runtime = runtimeAdapter;

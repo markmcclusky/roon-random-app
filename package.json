@@ -38,13 +38,16 @@
     "format:check": "prettier --check .",
     "test": "vitest",
     "test:ui": "vitest --ui",
-    "test:run": "vitest run"
+    "test:run": "vitest run",
+    "web": "node server/index.js",
+    "web:dev": "NODE_ENV=development node server/index.js"
   },
   "engines": {
     "node": ">=16.0.0",
     "npm": ">=8.0.0"
   },
   "dependencies": {
+    "conf": "^12.0.0",
     "electron-store": "^9.0.0",
     "node-roon-api": "github:RoonLabs/node-roon-api",
     "node-roon-api-browse": "github:RoonLabs/node-roon-api-browse",
