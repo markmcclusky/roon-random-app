@@ -14,7 +14,29 @@
                  connect-src 'self';"
     />
 
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+
+    <!-- Home screen / installed app support -->
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icons/icon-192.png" type="image/png" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Random Album" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta
+      name="theme-color"
+      content="#f6f7fb"
+      media="(prefers-color-scheme: light)"
+    />
+    <meta
+      name="theme-color"
+      content="#0f1115"
+      media="(prefers-color-scheme: dark)"
+    />
     <title>Roon Random Album</title>
 
     <!-- Google Fonts: Lato -->
@@ -285,7 +307,6 @@
         border-radius: 2px;
       }
 
-
       /* Progress bar styling */
       .progress-container {
         display: flex;
@@ -501,6 +522,11 @@
         .btn-icon:hover {
           background-color: rgba(255, 255, 255, 0.1);
         }
+
+        /* Transport and volume icons are black PNGs; make them light */
+        .btn-icon img {
+          filter: invert(1);
+        }
       }
 
       .btn-icon:disabled {
@@ -605,6 +631,7 @@
 
       button.item {
         background: transparent;
+        color: inherit; /* buttons don't inherit text color (unreadable in dark mode) */
         transition: background-color 0.15s ease-in-out;
         cursor: pointer;
       }
@@ -717,6 +744,272 @@
         display: flex;
         flex-wrap: wrap;
         gap: 6px;
+      }
+
+      /* ==================== RESPONSIVE: PHONE BOTTOM BAR (default hidden) ==================== */
+
+      .mobile-bar {
+        display: none;
+      }
+
+      /* ==================== RESPONSIVE: TABLET (and narrow Electron windows) ==================== */
+
+      @media (max-width: 1100px) {
+        .toolbar {
+          flex-wrap: wrap;
+        }
+
+        /* Now Playing on the left; Genres above Activity on the right */
+        .grid {
+          grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+          grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+        }
+
+        .now-playing-card {
+          width: auto;
+          grid-row: 1 / span 2;
+          overflow-y: auto;
+        }
+
+        .genre-filter-card {
+          width: auto;
+        }
+
+        .cover {
+          width: min(100%, 470px);
+          height: auto;
+          aspect-ratio: 1 / 1;
+        }
+      }
+
+      /* ==================== RESPONSIVE: PHONE ==================== */
+
+      @media (max-width: 700px), (max-height: 500px) and (pointer: coarse) {
+        html,
+        body,
+        #root {
+          height: 100dvh;
+        }
+
+        .wrap {
+          margin: 0;
+          padding: env(safe-area-inset-top)
+            max(10px, env(safe-area-inset-right)) 0
+            max(10px, env(safe-area-inset-left));
+          height: 100dvh;
+          box-sizing: border-box;
+        }
+
+        /* Compact header: zone on its own row, status/profile/settings below */
+        .toolbar {
+          margin-top: 8px;
+          gap: 8px;
+          padding: 8px;
+        }
+
+        .toolbar .seg > .muted,
+        .toolbar .divider,
+        .toolbar .spacer,
+        .toolbar .toolbar-play {
+          display: none;
+        }
+
+        .toolbar .seg:first-child {
+          flex: 1 1 100%;
+        }
+
+        .toolbar .seg:first-child select {
+          flex: 1;
+          min-width: 0;
+        }
+
+        /* One panel at a time, chosen with the bottom tabs */
+        .grid {
+          display: block;
+          padding: 10px 0;
+          min-height: 0;
+        }
+
+        .grid > .card {
+          display: none;
+          width: auto;
+          height: 100%;
+          box-sizing: border-box;
+        }
+
+        .grid[data-mobile-tab='now'] > .now-playing-card,
+        .grid[data-mobile-tab='genres'] > .genre-filter-card,
+        .grid[data-mobile-tab='activity']
+          > .activity-card:not(.genre-filter-card) {
+          display: flex;
+        }
+
+        .now-playing-card {
+          overflow-y: auto;
+        }
+
+        /* The tab already says "Now Playing" */
+        .now-playing-card > h2 {
+          display: none;
+        }
+
+        /* Shrink the art on short phones so the controls stay on screen
+           (~500px is everything else: header, text, controls, bottom bar) */
+        .cover {
+          width: max(140px, min(100%, calc(100dvh - 500px)));
+          height: auto;
+          aspect-ratio: 1 / 1;
+        }
+
+        .mobile-bar {
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+          flex-shrink: 0;
+          padding: 0 0 calc(8px + env(safe-area-inset-bottom));
+        }
+
+        .mobile-play {
+          width: 100%;
+          height: 48px;
+          justify-content: center;
+          font-size: 16px;
+          font-weight: 700;
+          border-radius: 12px;
+        }
+
+        .mobile-tabs {
+          display: grid;
+          grid-template-columns: repeat(3, 1fr);
+          background: var(--card);
+          border: 1px solid var(--border);
+          border-radius: 12px;
+          overflow: hidden;
+          box-shadow: var(--shadow);
+        }
+
+        .mobile-tab {
+          appearance: none;
+          height: 44px;
+          border: none;
+          background: none;
+          color: var(--muted);
+          font-family: inherit;
+          font-size: 14px;
+          cursor: pointer;
+        }
+
+        .mobile-tab[data-active='true'] {
+          color: var(--primary);
+          font-weight: 700;
+          background: rgba(37, 99, 235, 0.1);
+        }
+
+        .mobile-tab-badge {
+          display: inline-block;
+          min-width: 18px;
+          height: 18px;
+          line-height: 18px;
+          margin-left: 6px;
+          padding: 0 5px;
+          border-radius: 9px;
+          background: var(--primary);
+          color: var(--primary-ink);
+          font-size: 11px;
+          font-weight: 700;
+          box-sizing: border-box;
+        }
+      }
+
+      /* Phone held sideways: one-row header, art beside the details,
+         Play button beside the tabs */
+      @media (max-height: 500px) and (pointer: coarse) and (orientation: landscape) {
+        .toolbar {
+          flex-wrap: nowrap;
+          margin-top: 6px;
+          padding: 6px 8px;
+        }
+
+        .toolbar .seg:first-child {
+          flex: 1 1 auto;
+        }
+
+        .grid {
+          padding: 8px 0;
+        }
+
+        .np {
+          display: grid;
+          grid-template-columns: auto minmax(0, 1fr);
+          column-gap: 20px;
+          row-gap: 10px;
+          align-content: center;
+        }
+
+        .np > .cover {
+          grid-row: span 5;
+          width: max(120px, calc(100dvh - 185px));
+        }
+
+        .mobile-bar {
+          flex-direction: row;
+        }
+
+        .mobile-play {
+          flex: 1;
+          width: auto;
+          height: 44px;
+        }
+
+        .mobile-tabs {
+          flex: 2;
+        }
+      }
+
+      /* ==================== RESPONSIVE: TOUCH SCREENS ==================== */
+
+      @media (hover: none), (pointer: coarse) {
+        /* 16px stops iOS Safari zooming in when a select is focused */
+        select,
+        .btn {
+          height: 40px;
+          font-size: 16px;
+        }
+
+        .btn-link {
+          font-size: 13px;
+          padding: 6px 2px;
+        }
+
+        .toggle-item {
+          padding: 10px 8px;
+        }
+
+        /* There is no hover on touch screens, so always show remove buttons */
+        .activity-remove-btn {
+          opacity: 1;
+          width: 28px;
+          height: 28px;
+        }
+
+        /* Larger invisible hit area around the thin progress bar */
+        .progress-bar::before {
+          content: '';
+          position: absolute;
+          left: 0;
+          right: 0;
+          top: -14px;
+          bottom: -14px;
+        }
+
+        input[type='range'] {
+          height: 6px;
+        }
+
+        input[type='range']::-webkit-slider-thumb {
+          height: 24px;
+          width: 24px;
+        }
       }
     </style>
   </head>
