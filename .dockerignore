@@ -1,0 +1,29 @@
+# ALLOWLIST: exclude everything, then include only what the web server needs.
+# The build context is the whole working folder, including files git ignores
+# (local configs, signing details, exploration output), so an allowlist is
+# the only safe default. test/dockerignore.test.js checks that every module
+# server/index.js imports is included here.
+*
+
+# Package manifest (dependencies are installed fresh in the image)
+!package.json
+!package-lock.json
+!LICENSE
+
+# Web server and browser UI
+!server/
+!renderer/
+renderer/images/oldimages/
+
+# Shared modules used by the server
+!roonService.js
+!handlers.js
+!validators.js
+!roonHelpers.js
+!activityHelpers.js
+!imageCache.js
+!browseLock.js
+!zoneContext.js
+!storeDefaults.js
+!services/
+!errors/

@@ -6,18 +6,44 @@
  * the main and renderer processes.
  */
 
-import { app, BrowserWindow, dialog } from 'electron';
+import { app, BrowserWindow, dialog, safeStorage } from 'electron';
 import path from 'path';
 import Store from 'electron-store';
 import { fileURLToPath } from 'url';
 import { initialize as initializeRoonService } from './roonService.js';
 import { registerIpcHandlers } from './ipcHandlers.js';
+import { createStoreDefaults } from './storeDefaults.js';
 
 // ==================== CONSTANTS ====================
 
 // ES module path resolution
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+/**
+ * Sends a 'roon:event' payload to the renderer, if a live window exists.
+ * Resolves mainWindow at call time so a re-created window keeps receiving events.
+ * @param {Object} payload - Event data
+ */
+function emitToRenderer(payload) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const contents = mainWindow.webContents;
+  if (!contents || contents.isDestroyed()) return;
+
+  try {
+    contents.send('roon:event', payload);
+  } catch (error) {
+    console.warn('[emit] Failed to send IPC event:', error?.message || error);
+  }
+}
+
+// Electron capabilities supplied to the Roon service.
+const roonRuntime = {
+  dataDirectory: app.getPath('userData'),
+  appVersion: app.getVersion(),
+  safeStorage,
+  emit: emitToRenderer,
+};
 
 // Application window configuration
 const WINDOW_CONFIG = {
@@ -26,30 +52,6 @@ const WINDOW_CONFIG = {
   minWidth: 780,
   minHeight: 560,
   title: 'Roon Random Album',
-};
-
-// Store configuration with sensible defaults
-const STORE_DEFAULTS = {
-  token: null, // Roon authentication token
-  lastZoneId: null, // Last selected output zone
-  filters: {
-    genres: [], // Genre filter settings
-    excludedArtists: [], // Artists to exclude from random selection
-  },
-  activityData: {
-    // Activity persistence data structure
-    activity: [],
-    activityMeta: {
-      version: 1,
-      lastCleanup: Date.now(),
-    },
-  },
-  // Connection settings for manual Roon Core configuration
-  connectionSettings: {
-    mode: 'auto', // 'auto' for discovery, 'manual' for direct connection
-    host: null, // IP address or hostname for manual connection
-    port: 9330, // Default Roon Core port
-  },
 };
 
 // Security configuration for renderer process
@@ -65,7 +67,7 @@ const WEB_PREFERENCES = {
 // Persistent storage for application settings
 const store = new Store({
   name: 'config',
-  defaults: STORE_DEFAULTS,
+  defaults: createStoreDefaults(),
 });
 
 // Main application window reference
@@ -117,11 +119,11 @@ function handleAppReady() {
  */
 function initializeBackendServices() {
   try {
-    // Initialize Roon service with window and store references
-    initializeRoonService(mainWindow, store);
+    // Initialize Roon service with store and Electron runtime capabilities
+    initializeRoonService(store, roonRuntime);
 
     // Register all IPC handlers for UI communication
-    registerIpcHandlers(store, mainWindow);
+    registerIpcHandlers(store, emitToRenderer);
 
     console.log('Backend services initialized successfully');
   } catch (error) {

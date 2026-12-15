@@ -543,6 +543,9 @@ function App() {
   // Settings modal state (for artist exclusions)
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
 
+  // Which panel is visible in the phone layout (all are visible on wider screens)
+  const [mobileTab, setMobileTab] = useState('now');
+
   // Tick state to force relative timestamp re-renders every 60 seconds
   const [, setTimestampTick] = useState(0);
   useEffect(() => {
@@ -811,6 +814,9 @@ function App() {
         artUrl,
         'random'
       );
+
+      // On phones, show what just started playing
+      setMobileTab('now');
     }
   }, [
     selectedGenres,
@@ -993,6 +999,7 @@ function App() {
     if (!activityItem.title || !activityItem.subtitle) return;
 
     await roon.playAlbumByName(activityItem.title, activityItem.subtitle);
+    setMobileTab('now');
   }
 
   /**
@@ -1027,6 +1034,28 @@ function App() {
   const primaryArtist = extractPrimaryArtist(nowPlaying.artist);
 
   // ==================== RENDER TOOLBAR ====================
+
+  /**
+   * Renders a Play Random Album button
+   * @param {string} className - Button classes
+   */
+  function renderPlayRandomButton(className) {
+    return e(
+      'button',
+      {
+        className,
+        disabled:
+          roon.operations.playingAlbum ||
+          !roon.state.paired ||
+          !roon.state.lastZoneId,
+        onClick: handlePlayRandomAlbum,
+      },
+      roon.operations.playingAlbum
+        ? e('span', { className: 'spinner' })
+        : e(DiceIcon),
+      roon.operations.playingAlbum ? ' Working…' : ' Play Random Album'
+    );
+  }
 
   const toolbar = e(
     'div',
@@ -1104,22 +1133,8 @@ function App() {
 
     e('div', { className: 'spacer' }),
 
-    // Play Random Album button
-    e(
-      'button',
-      {
-        className: 'btn btn-primary',
-        disabled:
-          roon.operations.playingAlbum ||
-          !roon.state.paired ||
-          !roon.state.lastZoneId,
-        onClick: handlePlayRandomAlbum,
-      },
-      roon.operations.playingAlbum
-        ? e('span', { className: 'spinner' })
-        : e(DiceIcon),
-      roon.operations.playingAlbum ? ' Working…' : ' Play Random Album'
-    ),
+    // Play Random Album button (phones show it in the bottom bar instead)
+    renderPlayRandomButton('btn btn-primary toolbar-play'),
 
     // Settings button
     e(
@@ -1225,6 +1240,46 @@ function App() {
     onSave: handleSaveConnectionSettings,
   });
 
+  // ==================== RENDER PHONE BOTTOM BAR ====================
+
+  // Hidden by CSS on wider screens, where all three panels are visible
+  const mobileTabs = [
+    { id: 'now', label: 'Now Playing' },
+    {
+      id: 'genres',
+      label: 'Genres',
+      badge: selectedGenres.length || null,
+    },
+    { id: 'activity', label: 'Activity' },
+  ];
+
+  const mobileBar = e(
+    'nav',
+    { className: 'mobile-bar', 'aria-label': 'Sections' },
+    renderPlayRandomButton('btn btn-primary mobile-play'),
+    e(
+      'div',
+      { className: 'mobile-tabs', role: 'tablist' },
+      mobileTabs.map(tab =>
+        e(
+          'button',
+          {
+            key: tab.id,
+            role: 'tab',
+            className: 'mobile-tab',
+            'aria-selected': mobileTab === tab.id,
+            'data-active': mobileTab === tab.id ? 'true' : 'false',
+            onClick: () => setMobileTab(tab.id),
+          },
+          tab.label,
+          tab.badge
+            ? e('span', { className: 'mobile-tab-badge' }, tab.badge)
+            : null
+        )
+      )
+    )
+  );
+
   // ==================== MAIN RENDER ====================
 
   return e(
@@ -1233,11 +1288,12 @@ function App() {
     toolbar,
     e(
       'div',
-      { className: 'grid' },
+      { className: 'grid', 'data-mobile-tab': mobileTab },
       nowPlayingCard,
       genreFilterCard,
       activityCard
     ),
+    mobileBar,
     settingsModal,
     connectionSettingsModal
   );
