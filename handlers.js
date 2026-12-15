@@ -63,24 +63,25 @@ export const CHANNELS = {
   REMOVE_ACTIVITY: 'roon:removeActivity',
 };
 
+// Double-click guards for playback actions. Tracked per zone, so one
+// device starting playback never blocks another device's zone.
 const RATE_LIMITS_MS = {
-  LIST_GENRES: 1000,
-  GET_SUBGENRES: 500,
   PLAY_RANDOM_ALBUM: 500,
   PLAY_ALBUM_BY_NAME: 500,
   PLAY_RANDOM_ALBUM_BY_ARTIST: 500,
 };
 
 function createRateLimitedHandler(channel, intervalMs, handler) {
-  let lastCalled = 0;
+  const lastCalledByZone = new Map();
 
   return async (...args) => {
+    const zoneKey = RoonService.getSelectedZoneId() || '';
     const now = Date.now();
-    if (now - lastCalled < intervalMs) {
+    if (now - (lastCalledByZone.get(zoneKey) || 0) < intervalMs) {
       throw new Error(`Rate limit exceeded for ${channel}`);
     }
 
-    lastCalled = now;
+    lastCalledByZone.set(zoneKey, now);
     return handler(...args);
   };
 }
@@ -100,23 +101,22 @@ async function logErrors(message, fn) {
 }
 
 /**
- * Finds the currently selected zone object
- * @param {Object} store - Persistent store
+ * Finds the zone object the caller controls (see RoonService.getSelectedZoneId)
  */
-function getSelectedZone(store) {
-  const selectedZoneId = store.get('lastZoneId');
+function getSelectedZone() {
+  const selectedZoneId = RoonService.getSelectedZoneId();
   return RoonService.getRawZones().find(z => z.zone_id === selectedZoneId);
 }
 
 // ==================== STATE & CONFIGURATION ====================
 
-function stateHandlers(store, emit) {
+function stateHandlers(emit) {
   return {
     /** Returns current application state including pairing status and settings */
     [CHANNELS.GET_STATE]: () => ({
       paired: !!RoonService.getCore(),
       coreName: RoonService.getCore()?.display_name,
-      lastZoneId: store.get('lastZoneId'),
+      lastZoneId: RoonService.getSelectedZoneId(),
       filters: RoonService.getFilters(),
     }),
 
@@ -242,7 +242,7 @@ function connectionHandlers() {
 
 // ==================== ZONE & PLAYBACK DATA ====================
 
-function zoneHandlers(store, emit) {
+function zoneHandlers(emit) {
   return {
     /** Returns list of available output zones */
     [CHANNELS.LIST_ZONES]: () => RoonService.getZonesCache(),
@@ -253,7 +253,7 @@ function zoneHandlers(store, emit) {
 
     /** Refreshes and emits now playing for the current zone (used on startup) */
     [CHANNELS.REFRESH_NOW_PLAYING]: () => {
-      const selectedZoneId = store.get('lastZoneId');
+      const selectedZoneId = RoonService.getSelectedZoneId();
       if (!selectedZoneId) {
         console.log('[refreshNowPlaying] No zone selected');
         return null;
@@ -297,29 +297,25 @@ function profileHandlers() {
 
 function musicHandlers() {
   return {
-    /** Returns list of available genres with album counts */
-    [CHANNELS.LIST_GENRES]: createRateLimitedHandler(
-      CHANNELS.LIST_GENRES,
-      RATE_LIMITS_MS.LIST_GENRES,
-      () => logErrors('Failed to list genres', () => RoonService.listGenres())
-    ),
+    /**
+     * Returns list of available genres with album counts.
+     * Not rate-limited: browse calls are serialized and genres are cached.
+     */
+    [CHANNELS.LIST_GENRES]: () =>
+      logErrors('Failed to list genres', () => RoonService.listGenres()),
 
     /** Fetches subgenres for a specific genre */
-    [CHANNELS.GET_SUBGENRES]: createRateLimitedHandler(
-      CHANNELS.GET_SUBGENRES,
-      RATE_LIMITS_MS.GET_SUBGENRES,
-      genreTitle => {
-        if (!Validators.isNonEmptyString(genreTitle, 500)) {
-          throw new Error(
-            'Invalid genre title: must be a non-empty string with max 500 characters'
-          );
-        }
-
-        return logErrors(`Failed to get subgenres for ${genreTitle}`, () =>
-          RoonService.getSubgenres(genreTitle)
+    [CHANNELS.GET_SUBGENRES]: genreTitle => {
+      if (!Validators.isNonEmptyString(genreTitle, 500)) {
+        throw new Error(
+          'Invalid genre title: must be a non-empty string with max 500 characters'
         );
       }
-    ),
+
+      return logErrors(`Failed to get subgenres for ${genreTitle}`, () =>
+        RoonService.getSubgenres(genreTitle)
+      );
+    },
 
     /** Picks and plays a random album based on genre filters */
     [CHANNELS.PLAY_RANDOM_ALBUM]: createRateLimitedHandler(
@@ -392,7 +388,7 @@ function musicHandlers() {
 
 // ==================== MEDIA & TRANSPORT CONTROLS ====================
 
-function mediaHandlers(store) {
+function mediaHandlers() {
   return {
     /** Retrieves album art as a data URL (null on any failure) */
     [CHANNELS.GET_IMAGE]: async (imageKey, options) => {
@@ -423,7 +419,7 @@ function mediaHandlers(store) {
       }
 
       return new Promise((resolve, reject) => {
-        const zone = getSelectedZone(store);
+        const zone = getSelectedZone();
         if (!zone) {
           return reject(new Error('Selected zone not found'));
         }
@@ -450,7 +446,7 @@ function mediaHandlers(store) {
         throw new Error('Invalid seek position: must be a non-negative number');
       }
 
-      const selectedZoneId = store.get('lastZoneId');
+      const selectedZoneId = RoonService.getSelectedZoneId();
       if (!selectedZoneId) {
         throw new Error('No zone selected');
       }
@@ -469,7 +465,7 @@ function mediaHandlers(store) {
       }
 
       return new Promise((resolve, reject) => {
-        const output = getSelectedZone(store)?.outputs?.[0];
+        const output = getSelectedZone()?.outputs?.[0];
         if (!output?.volume) {
           return reject(new Error('Output not found or has no volume control'));
         }
@@ -495,7 +491,7 @@ function mediaHandlers(store) {
     /** Toggles mute state of the currently selected zone's output */
     [CHANNELS.MUTE_TOGGLE]: () =>
       new Promise((resolve, reject) => {
-        const output = getSelectedZone(store)?.outputs?.[0];
+        const output = getSelectedZone()?.outputs?.[0];
         if (!output?.volume) {
           return reject(new Error('Output not found or has no volume control'));
         }
@@ -572,12 +568,12 @@ export function createHandlers({ store, emit }) {
   }
 
   const handlers = {
-    ...stateHandlers(store, emit),
+    ...stateHandlers(emit),
     ...connectionHandlers(),
-    ...zoneHandlers(store, emit),
+    ...zoneHandlers(emit),
     ...profileHandlers(),
     ...musicHandlers(),
-    ...mediaHandlers(store),
+    ...mediaHandlers(),
     ...activityHandlers(store),
   };
 

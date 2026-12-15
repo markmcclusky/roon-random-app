@@ -9,7 +9,12 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import WebSocket from 'ws';
-import { createWebServer, isSameOrigin } from '../server/app.js';
+import { getRequestZoneId } from '../zoneContext.js';
+import {
+  createWebServer,
+  isSameOrigin,
+  parseImageOptions,
+} from '../server/app.js';
 
 let web;
 let baseUrl;
@@ -17,6 +22,10 @@ let staticDir;
 const handlers = {
   'roon:echo': vi.fn(async (...args) => args),
   'roon:nothing': vi.fn(async () => undefined),
+  'roon:whichZone': vi.fn(async () => {
+    await new Promise(resolve => setTimeout(resolve, 5));
+    return getRequestZoneId();
+  }),
   'roon:fail': vi.fn(async () => {
     throw new Error('Invalid zone ID');
   }),
@@ -38,6 +47,11 @@ beforeAll(async () => {
     staticDir,
     getSnapshot: () => snapshot,
     getHealth: () => ({ paired: true }),
+    getImage: vi.fn(async key =>
+      key === 'abc123'
+        ? { contentType: 'image/jpeg', body: Buffer.from('JPEGDATA') }
+        : null
+    ),
   });
   await new Promise(resolve => web.server.listen(0, '127.0.0.1', resolve));
   baseUrl = `http://127.0.0.1:${web.server.address().port}`;
@@ -79,6 +93,24 @@ describe('POST /api/invoke', () => {
     expect(await res.json()).toEqual({ error: 'Invalid zone ID' });
   });
 
+  test('runs each call in its own zone context', async () => {
+    const [kitchen, office, none] = await Promise.all([
+      invoke({ channel: 'roon:whichZone', zoneId: 'kitchen' }),
+      invoke({ channel: 'roon:whichZone', zoneId: 'office' }),
+      invoke({ channel: 'roon:whichZone' }),
+    ]);
+    expect(await kitchen.json()).toEqual({ result: 'kitchen' });
+    expect(await office.json()).toEqual({ result: 'office' });
+    expect(await none.json()).toEqual({ result: null });
+  });
+
+  test('rejects invalid zone ids', async () => {
+    for (const zoneId of [42, '', 'x'.repeat(201)]) {
+      const res = await invoke({ channel: 'roon:echo', zoneId });
+      expect(res.status).toBe(400);
+    }
+  });
+
   test('rejects unknown and inherited channels', async () => {
     expect((await invoke({ channel: 'roon:nope' })).status).toBe(404);
     expect((await invoke({ channel: 'toString' })).status).toBe(404);
@@ -118,6 +150,67 @@ describe('POST /api/invoke', () => {
     }).catch(() => null);
     // The server may reset the socket mid-upload; either outcome is a rejection
     if (res) expect(res.status).toBe(413);
+  });
+});
+
+describe('GET /api/image/:key', () => {
+  test('returns image bytes with long-lived cache headers', async () => {
+    const res = await fetch(`${baseUrl}/api/image/abc123?width=300&height=300`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('image/jpeg');
+    expect(res.headers.get('cache-control')).toMatch(/immutable/);
+    expect(Buffer.from(await res.arrayBuffer()).toString()).toBe('JPEGDATA');
+  });
+
+  test('passes parsed options to getImage', async () => {
+    const spy = vi.fn(async () => null);
+    const other = createWebServer({ handlers, staticDir, getImage: spy });
+    await new Promise(resolve => other.server.listen(0, '127.0.0.1', resolve));
+    const url = `http://127.0.0.1:${other.server.address().port}`;
+    await fetch(`${url}/api/image/k1?width=64&scale=fill&format=image/png`);
+    expect(spy).toHaveBeenCalledWith('k1', {
+      width: 64,
+      scale: 'fill',
+      format: 'image/png',
+    });
+    await other.close();
+  });
+
+  test('returns 404 for unknown images', async () => {
+    expect((await fetch(`${baseUrl}/api/image/missing`)).status).toBe(404);
+  });
+
+  test('rejects bad keys and options', async () => {
+    expect((await fetch(`${baseUrl}/api/image/a.b`)).status).toBe(400);
+    expect((await fetch(`${baseUrl}/api/image/`)).status).toBe(400);
+    expect(
+      (await fetch(`${baseUrl}/api/image/abc123?width=99999`)).status
+    ).toBe(400);
+    const post = await fetch(`${baseUrl}/api/image/abc123`, { method: 'POST' });
+    expect(post.status).toBe(405);
+  });
+});
+
+describe('parseImageOptions', () => {
+  const parse = query => parseImageOptions(new URLSearchParams(query));
+
+  test('accepts valid options and omits missing ones', () => {
+    expect(parse('')).toEqual({});
+    expect(parse('width=512&height=256&scale=fit&format=image/jpeg')).toEqual({
+      width: 512,
+      height: 256,
+      scale: 'fit',
+      format: 'image/jpeg',
+    });
+  });
+
+  test('rejects out-of-range or unknown values', () => {
+    expect(parse('width=0')).toBeNull();
+    expect(parse('width=1.5')).toBeNull();
+    expect(parse('height=abc')).toBeNull();
+    expect(parse('width=3000')).toBeNull();
+    expect(parse('scale=zoom')).toBeNull();
+    expect(parse('format=image/gif')).toBeNull();
   });
 });
 

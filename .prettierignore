@@ -10,6 +10,8 @@ build/
 package-lock.json
 
 # Generated files
+renderer/vendor/
+data/
 *.log
 
 # Assets

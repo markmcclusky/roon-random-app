@@ -2,7 +2,9 @@
  * Web server - HTTP + WebSocket transport for the shared handler table
  *
  * Routes:
- *   POST /api/invoke   { channel, args } → { result } | { error }
+ *   POST /api/invoke   { channel, args, zoneId? } → { result } | { error }
+ *                      zoneId is the browser's own selected zone (per device)
+ *   GET  /api/image/:key  album art bytes (?width&height&scale&format), cached forever
  *   GET  /api/health   liveness/readiness for Docker
  *   WS   /api/events   server → browser 'roon:event' payloads (JSON per message)
  *   GET  /*            static files from the renderer directory
@@ -15,9 +17,44 @@ import http from 'http';
 import fs from 'fs';
 import path from 'path';
 import { WebSocketServer } from 'ws';
+import { runWithZone } from '../zoneContext.js';
 
 const MAX_BODY_BYTES = 1024 * 1024; // 1 MB
 const WS_HEARTBEAT_MS = 30 * 1000;
+
+const IMAGE_KEY_PATTERN = /^[A-Za-z0-9_-]{1,200}$/;
+const IMAGE_SCALES = new Set(['fit', 'fill', 'stretch']);
+const IMAGE_FORMATS = new Set(['image/jpeg', 'image/png']);
+const MAX_IMAGE_SIZE = 2048;
+
+/**
+ * Parses and validates image query parameters
+ * @param {URLSearchParams} params - width, height, scale, format (all optional)
+ * @returns {Object|null} Options for getImage, or null if invalid
+ */
+export function parseImageOptions(params) {
+  const options = {};
+
+  for (const dimension of ['width', 'height']) {
+    if (!params.has(dimension)) continue;
+    const raw = params.get(dimension);
+    const value = Number(raw);
+    if (!/^\d+$/.test(raw) || value < 1 || value > MAX_IMAGE_SIZE) return null;
+    options[dimension] = value;
+  }
+
+  if (params.has('scale')) {
+    if (!IMAGE_SCALES.has(params.get('scale'))) return null;
+    options.scale = params.get('scale');
+  }
+
+  if (params.has('format')) {
+    if (!IMAGE_FORMATS.has(params.get('format'))) return null;
+    options.format = params.get('format');
+  }
+
+  return options;
+}
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -94,6 +131,7 @@ function readJsonBody(req) {
  * @param {string} options.staticDir - Directory served for non-API GETs
  * @param {Function} [options.getSnapshot] - Returns event payloads sent to each new WS client
  * @param {Function} [options.getHealth] - Returns extra fields for /api/health
+ * @param {Function} [options.getImage] - (key, options) → Promise<{contentType, body}|null>
  * @returns {{ server: http.Server, broadcast: Function, close: Function }}
  */
 export function createWebServer({
@@ -101,6 +139,7 @@ export function createWebServer({
   staticDir,
   getSnapshot = () => [],
   getHealth = () => ({}),
+  getImage = async () => null,
 }) {
   const root = path.resolve(staticDir);
 
@@ -124,22 +163,55 @@ export function createWebServer({
       return sendJson(res, error.status || 400, { error: error.message });
     }
 
-    const { channel, args = [] } = body || {};
+    const { channel, args = [], zoneId = null } = body || {};
     if (typeof channel !== 'string' || !Object.hasOwn(handlers, channel)) {
       return sendJson(res, 404, { error: `Unknown channel: ${channel}` });
     }
     if (!Array.isArray(args)) {
       return sendJson(res, 400, { error: 'args must be an array' });
     }
+    if (
+      zoneId !== null &&
+      (typeof zoneId !== 'string' || zoneId.length === 0 || zoneId.length > 200)
+    ) {
+      return sendJson(res, 400, { error: 'zoneId must be a non-empty string' });
+    }
 
     try {
-      const result = await handlers[channel](...args);
+      // The browser's own selected zone applies to everything this call does
+      const result = await runWithZone(zoneId, () =>
+        handlers[channel](...args)
+      );
       return sendJson(res, 200, {
         result: result === undefined ? null : result,
       });
     } catch (error) {
       return sendJson(res, 500, { error: error?.message || String(error) });
     }
+  }
+
+  async function handleImage(req, res) {
+    const url = new URL(req.url, 'http://localhost');
+    const imageKey = url.pathname.slice('/api/image/'.length);
+    const options = parseImageOptions(url.searchParams);
+
+    if (!IMAGE_KEY_PATTERN.test(imageKey) || !options) {
+      return sendJson(res, 400, { error: 'Invalid image request' });
+    }
+
+    const image = await getImage(imageKey, options);
+    if (!image) {
+      return sendJson(res, 404, { error: 'Image not found' });
+    }
+
+    res.writeHead(200, {
+      'Content-Type': image.contentType,
+      'Content-Length': image.body.length,
+      // Roon image keys identify immutable content
+      'Cache-Control': 'public, max-age=31536000, immutable',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    res.end(req.method === 'HEAD' ? undefined : image.body);
   }
 
   function serveStatic(req, res) {
@@ -191,6 +263,17 @@ export function createWebServer({
       }
       handleInvoke(req, res).catch(error => {
         console.error('[server] invoke failed:', error);
+        if (!res.headersSent) sendJson(res, 500, { error: 'Internal error' });
+      });
+      return;
+    }
+
+    if (pathname.startsWith('/api/image/')) {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        return sendJson(res, 405, { error: 'Method not allowed' });
+      }
+      handleImage(req, res).catch(error => {
+        console.error('[server] image failed:', error);
         if (!res.headersSent) sendJson(res, 500, { error: 'Internal error' });
       });
       return;

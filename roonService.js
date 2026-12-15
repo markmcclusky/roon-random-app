@@ -21,6 +21,8 @@ import WebSocket from 'ws';
 
 import { findItemCaseInsensitive, createAlbumKey } from './roonHelpers.js';
 import { LRUImageCache } from './imageCache.js';
+import { createBrowseLock, withTimeout } from './browseLock.js';
+import { getRequestZoneId, runWithZone } from './zoneContext.js';
 import {
   BROWSE_COUNT_SMALL,
   BROWSE_COUNT_MEDIUM,
@@ -37,6 +39,7 @@ const BROWSE_PAGE_SIZE = 200; // Number of items to fetch per browse request
 const DEFAULT_IMAGE_SIZE = 512; // Default image dimensions
 const MAX_SESSION_HISTORY = 1000; // Maximum albums to remember in session history
 const MAX_PAGINATION_ITERATIONS = 100; // Safety limit for pagination loops
+const BROWSE_TIMEOUT_MS = 30 * 1000; // Max wait for a single browse/load call
 
 // Persisted state (token) storage — lives in a writable, stable location
 let ROON_DATA_DIR;
@@ -278,7 +281,7 @@ let genresCacheTime = null;
 let genreFetchPromise = null; // Prevents concurrent API calls
 
 // Image caching (LRU cache for album art)
-const imageCache = new LRUImageCache(50); // Cache up to 50 images (~5MB)
+const imageCache = new LRUImageCache(100); // Up to 100 images (~5-10MB of JPEG bytes)
 
 // Profile caching
 let profilesCache = null;
@@ -329,18 +332,22 @@ function emitProfiles() {
   });
 }
 
+// Serializes multi-step browse workflows (see browseLock.js)
+const withBrowseLock = createBrowseLock();
+
 /**
  * Promisified version of browse.browse()
  * @param {Object} options - Browse options
  * @returns {Promise<Object>} Browse result
  */
 function browseAsync(options) {
-  return new Promise((resolve, reject) => {
+  const request = new Promise((resolve, reject) => {
     browseService.browse(options, (error, result) => {
       if (error) reject(error);
       else resolve(result || {});
     });
   });
+  return withTimeout(request, BROWSE_TIMEOUT_MS, 'Roon browse');
 }
 
 /**
@@ -349,12 +356,13 @@ function browseAsync(options) {
  * @returns {Promise<Object>} Load result
  */
 function loadAsync(options) {
-  return new Promise((resolve, reject) => {
+  const request = new Promise((resolve, reject) => {
     browseService.load(options, (error, result) => {
       if (error) reject(error);
       else resolve(result || {});
     });
   });
+  return withTimeout(request, BROWSE_TIMEOUT_MS, 'Roon load');
 }
 
 // ==================== NOW PLAYING MANAGEMENT ====================
@@ -669,15 +677,7 @@ function handleZoneUpdates(response, data) {
     zonesRaw = Array.isArray(data?.zones) ? data.zones : [];
 
     // Add initial now playing fetch after subscription with small delay for UI readiness
-    setTimeout(() => {
-      const selectedZoneId = store.get('lastZoneId');
-      if (selectedZoneId) {
-        const nowPlaying = getZoneNowPlaying(selectedZoneId);
-        if (nowPlaying) {
-          maybeEmitNowPlaying(selectedZoneId, nowPlaying);
-        }
-      }
-    }, 100);
+    setTimeout(emitNowPlayingForAllZones, 100);
   } else if (response === 'Changed') {
     if (Array.isArray(data?.zones)) {
       zonesRaw = data.zones;
@@ -688,20 +688,16 @@ function handleZoneUpdates(response, data) {
       zonesRaw = Array.from(zonesById.values());
     }
 
-    // Handle seek position changes
+    // Handle seek position changes. Emitted for every zone: each UI shows
+    // only its own selected zone (web clients may each select a different one)
     if (Array.isArray(data?.zones_seek_changed)) {
-      const selectedZoneId = store.get('lastZoneId');
-
       data.zones_seek_changed.forEach(seekUpdate => {
-        if (seekUpdate.zone_id === selectedZoneId) {
-          // Emit seek position update for the selected zone
-          emitEvent({
-            type: 'seekPosition',
-            zoneId: seekUpdate.zone_id,
-            seek_position: seekUpdate.seek_position,
-            queue_time_remaining: seekUpdate.queue_time_remaining,
-          });
-        }
+        emitEvent({
+          type: 'seekPosition',
+          zoneId: seekUpdate.zone_id,
+          seek_position: seekUpdate.seek_position,
+          queue_time_remaining: seekUpdate.queue_time_remaining,
+        });
       });
     }
   }
@@ -723,10 +719,19 @@ function handleZoneUpdates(response, data) {
 
   // Check for now playing updates (for zone changes after initial subscription)
   if (response === 'Changed') {
-    const selectedZoneId = store.get('lastZoneId');
-    const nowPlaying = getZoneNowPlaying(selectedZoneId);
+    emitNowPlayingForAllZones();
+  }
+}
+
+/**
+ * Emits now playing for every zone whose track changed since last emitted
+ * (maybeEmitNowPlaying de-duplicates per zone)
+ */
+function emitNowPlayingForAllZones() {
+  for (const zone of zonesRaw || []) {
+    const nowPlaying = getZoneNowPlaying(zone.zone_id);
     if (nowPlaying) {
-      maybeEmitNowPlaying(selectedZoneId, nowPlaying);
+      maybeEmitNowPlaying(zone.zone_id, nowPlaying);
     }
   }
 }
@@ -737,7 +742,7 @@ function handleZoneUpdates(response, data) {
  * Retrieves the list of available profiles
  * @returns {Promise<Array>} Array of profile objects
  */
-export async function listProfiles() {
+async function listProfilesUnlocked() {
   console.time('[TIMING] listProfiles');
 
   // Return cached profiles if available (avoids duplicate slow API calls)
@@ -831,7 +836,7 @@ export async function listProfiles() {
  * @param {string} profileName - The name of the profile to switch to
  * @returns {Promise<Object>} Result with new profile name
  */
-export async function switchProfile(profileName) {
+async function switchProfileUnlocked(profileName) {
   if (!browseService) {
     throw new Error('Not connected to a Roon Core');
   }
@@ -942,7 +947,7 @@ export function getProfilesCache() {
  * Retrieves and caches the list of available genres
  * @returns {Promise<Array>} Array of genre objects with title and album count
  */
-export async function listGenres() {
+async function listGenresUnlocked() {
   console.time('[TIMING] listGenres');
   const callId = Math.random().toString(36).substring(7);
   console.log(`[TIMING] listGenres called (ID: ${callId})`);
@@ -1071,7 +1076,7 @@ export async function listGenres() {
  * @param {string} genreTitle - The title of the parent genre
  * @returns {Promise<Array>} Array of subgenre objects with 10+ albums
  */
-export async function getSubgenres(genreTitle) {
+async function getSubgenresUnlocked(genreTitle) {
   if (!browseService) {
     throw new Error('Not connected to a Roon Core');
   }
@@ -1175,7 +1180,7 @@ export async function getSubgenres(genreTitle) {
  * @param {Array} genreFilters - Array of genre names to filter by
  * @returns {Promise<Object>} Result object with album info
  */
-export async function pickRandomAlbumAndPlay(genreFilters = []) {
+async function pickRandomAlbumAndPlayUnlocked(genreFilters = []) {
   if (!browseService || !transportService) {
     throw new Error('Not connected to a Roon Core.');
   }
@@ -1204,7 +1209,7 @@ export async function pickRandomAlbumAndPlay(genreFilters = []) {
  * @returns {Promise<string>} Zone ID
  */
 async function ensureValidZone() {
-  let zoneId = store.get('lastZoneId');
+  let zoneId = getSelectedZoneId();
 
   if (!zoneId || !zonesCache.some(z => z.id === zoneId)) {
     zoneId = zonesCache[0]?.id || null;
@@ -1637,7 +1642,7 @@ async function playAlbum(album, zoneId) {
  * @param {string} artistName - Artist name
  * @returns {Promise<Object>} Success result
  */
-export async function playAlbumByName(albumName, artistName) {
+async function playAlbumByNameUnlocked(albumName, artistName) {
   if (!browseService || !transportService) {
     throw new Error('Not connected to a Roon Core.');
   }
@@ -1724,7 +1729,10 @@ export async function playAlbumByName(albumName, artistName) {
  * @param {string} currentAlbumName - Current album to exclude
  * @returns {Promise<Object>} Result with album info
  */
-async function performArtistAlbumSelection(artistName, currentAlbumName) {
+async function performArtistAlbumSelectionUnlocked(
+  artistName,
+  currentAlbumName
+) {
   if (!browseService || !transportService) {
     throw new Error('Not connected to a Roon Core.');
   }
@@ -1856,7 +1864,7 @@ async function processArtistQueue() {
   isProcessingArtistQueue = true;
 
   while (artistOperationQueue.length > 0) {
-    const { artistName, currentAlbumName, resolve, reject } =
+    const { artistName, currentAlbumName, zoneId, resolve, reject } =
       artistOperationQueue.shift();
 
     console.log(
@@ -1864,9 +1872,8 @@ async function processArtistQueue() {
     );
 
     try {
-      const result = await performArtistAlbumSelection(
-        artistName,
-        currentAlbumName
+      const result = await runWithZone(zoneId, () =>
+        performArtistAlbumSelection(artistName, currentAlbumName)
       );
       resolve(result);
     } catch (error) {
@@ -1907,6 +1914,8 @@ export async function playRandomAlbumByArtist(artistName, currentAlbumName) {
     artistOperationQueue.push({
       artistName,
       currentAlbumName,
+      // Queued work runs later; remember which zone (device) asked for it
+      zoneId: getRequestZoneId(),
       resolve,
       reject,
     });
@@ -1923,36 +1932,45 @@ export async function playRandomAlbumByArtist(artistName, currentAlbumName) {
 // ==================== IMAGE HANDLING ====================
 
 /**
- * Retrieves album art as a data URL
- * @param {string} imageKey - Roon image key
- * @param {Object} options - Image options (scale, width, height, format)
- * @returns {Promise<string|null>} Data URL or null
+ * Normalizes image request options, applying defaults
+ * @param {Object} options - { scale, width, height, format }
+ * @returns {Object} Complete Roon image options
  */
-export function getImageDataUrl(imageKey, options = {}) {
-  // Check cache first (fast path)
-  const cached = imageCache.get(imageKey);
-  if (cached) {
-    console.log(`🎯 Image cache HIT: ${imageKey.substring(0, 8)}...`);
-    return Promise.resolve(cached);
-  }
+function normalizeImageOptions(options = {}) {
+  return {
+    scale: options.scale || 'fit',
+    width: options.width || DEFAULT_IMAGE_SIZE,
+    height: options.height || DEFAULT_IMAGE_SIZE,
+    format: options.format || 'image/jpeg',
+  };
+}
 
-  // Cache miss - fetch from Roon API
-  console.log(
-    `⚡ Image cache MISS: ${imageKey.substring(0, 8)}... (fetching from Roon)`
-  );
+/**
+ * Gets raw image bytes from Roon, using the LRU cache.
+ * Cache entries are keyed by image key AND size/format, so different
+ * renditions of the same image never collide.
+ * @param {string} imageKey - Roon image key
+ * @param {Object} options - Image options { scale, width, height, format }
+ * @returns {Promise<{contentType: string, body: Buffer}|null>} Image or null
+ */
+export function getImageBytes(imageKey, options = {}) {
+  if (!core || !imageKey) return Promise.resolve(null);
+
+  const imageOptions = normalizeImageOptions(options);
+  const cacheKey = [
+    imageKey,
+    imageOptions.scale,
+    imageOptions.width,
+    imageOptions.height,
+    imageOptions.format,
+  ].join('|');
+
+  const cached = imageCache.get(cacheKey);
+  if (cached) return Promise.resolve(cached);
 
   return new Promise(resolve => {
-    if (!core || !imageKey) return resolve(null);
-
     const imageService = core.services.RoonApiImage;
     if (!imageService) return resolve(null);
-
-    const imageOptions = {
-      scale: options.scale || 'fit',
-      width: options.width || DEFAULT_IMAGE_SIZE,
-      height: options.height || DEFAULT_IMAGE_SIZE,
-      format: options.format || 'image/jpeg',
-    };
 
     imageService.get_image(
       imageKey,
@@ -1960,19 +1978,65 @@ export function getImageDataUrl(imageKey, options = {}) {
       (error, contentType, body) => {
         if (error || !body) return resolve(null);
 
-        const base64 = Buffer.from(body).toString('base64');
-        const dataUrl = `data:${contentType};base64,${base64}`;
-
-        // Store in cache for future requests
-        imageCache.set(imageKey, dataUrl);
-        console.log(
-          `💾 Cached image: ${imageKey.substring(0, 8)}... (cache size: ${imageCache.cache.size}/${imageCache.maxSize})`
-        );
-
-        resolve(dataUrl);
+        const image = { contentType, body: Buffer.from(body) };
+        imageCache.set(cacheKey, image);
+        resolve(image);
       }
     );
   });
+}
+
+/**
+ * Gets an image as a data URL (used by the Electron renderer over IPC)
+ * @param {string} imageKey - Roon image key
+ * @param {Object} options - Image options { scale, width, height, format }
+ * @returns {Promise<string|null>} Data URL or null
+ */
+export async function getImageDataUrl(imageKey, options = {}) {
+  const image = await getImageBytes(imageKey, options);
+  if (!image) return null;
+  return `data:${image.contentType};base64,${image.body.toString('base64')}`;
+}
+
+// ==================== SERIALIZED BROWSE WORKFLOWS ====================
+// Each workflow navigates the shared Roon browse cursor, so only one runs at
+// a time. Nested calls (switchProfile → listProfiles) do not queue.
+
+/** Lists Roon profiles (see listProfilesUnlocked) */
+export function listProfiles() {
+  return withBrowseLock(() => listProfilesUnlocked());
+}
+
+/** Switches Roon profile (see switchProfileUnlocked) */
+export function switchProfile(profileName) {
+  return withBrowseLock(() => switchProfileUnlocked(profileName));
+}
+
+/** Lists library genres (see listGenresUnlocked) */
+export function listGenres() {
+  return withBrowseLock(() => listGenresUnlocked());
+}
+
+/** Lists subgenres of a genre (see getSubgenresUnlocked) */
+export function getSubgenres(genreTitle) {
+  return withBrowseLock(() => getSubgenresUnlocked(genreTitle));
+}
+
+/** Picks and plays a random album (see pickRandomAlbumAndPlayUnlocked) */
+export function pickRandomAlbumAndPlay(genreFilters = []) {
+  return withBrowseLock(() => pickRandomAlbumAndPlayUnlocked(genreFilters));
+}
+
+/** Plays an album by title and artist (see playAlbumByNameUnlocked) */
+export function playAlbumByName(albumName, artistName) {
+  return withBrowseLock(() => playAlbumByNameUnlocked(albumName, artistName));
+}
+
+/** Picks another album by an artist (see performArtistAlbumSelectionUnlocked) */
+function performArtistAlbumSelection(artistName, currentAlbumName) {
+  return withBrowseLock(() =>
+    performArtistAlbumSelectionUnlocked(artistName, currentAlbumName)
+  );
 }
 
 // ==================== SESSION MANAGEMENT ====================
@@ -2081,7 +2145,24 @@ export function setFilters(filters) {
 }
 
 /**
- * Sets the last selected zone ID
+ * Returns the zone the current caller controls: the request's own zone
+ * (web clients each send theirs) if it still exists, otherwise the saved
+ * lastZoneId (Electron, or a browser that hasn't picked a zone yet)
+ * @returns {string|null} Zone ID
+ */
+export function getSelectedZoneId() {
+  const requestZoneId = getRequestZoneId();
+  if (
+    requestZoneId &&
+    (zonesCache.length === 0 || zonesCache.some(z => z.id === requestZoneId))
+  ) {
+    return requestZoneId;
+  }
+  return store.get('lastZoneId') || null;
+}
+
+/**
+ * Saves the last selected zone (the default for clients without their own)
  * @param {string|null} zoneId - Zone ID to store
  */
 export function setLastZone(zoneId) {

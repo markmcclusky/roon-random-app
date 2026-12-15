@@ -19,6 +19,7 @@ vi.mock('../roonService.js', () => ({
   getFilters: vi.fn(() => ({ genres: [] })),
   setFilters: vi.fn(f => f),
   setLastZone: vi.fn(),
+  getSelectedZoneId: vi.fn(() => 'zone-1'),
   getZoneNowPlaying: vi.fn(),
   getZonesCache: vi.fn(() => []),
   getRawZones: vi.fn(() => []),
@@ -61,6 +62,7 @@ describe('createHandlers', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    RoonService.getSelectedZoneId.mockReturnValue('zone-1');
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(console, 'log').mockImplementation(() => {});
     store = makeStore({ lastZoneId: 'zone-1' });
@@ -184,10 +186,30 @@ describe('createHandlers', () => {
     expect(await handlers[CHANNELS.GET_IMAGE]('key')).toBeNull();
   });
 
-  test('rate-limits repeated genre listing', async () => {
+  test('does not rate-limit genre listing', async () => {
     await handlers[CHANNELS.LIST_GENRES]();
-    await expect(handlers[CHANNELS.LIST_GENRES]()).rejects.toThrow(
-      /Rate limit/
-    );
+    await expect(handlers[CHANNELS.LIST_GENRES]()).resolves.toEqual([]);
+  });
+
+  test('guards against double-clicks on play, per zone', async () => {
+    const play = handlers[CHANNELS.PLAY_RANDOM_ALBUM];
+    await play([]);
+    await expect(play([])).rejects.toThrow(/Rate limit/);
+
+    // A different device's zone is not blocked
+    RoonService.getSelectedZoneId.mockReturnValue('zone-2');
+    await expect(play([])).resolves.toBeUndefined();
+  });
+
+  test('uses the caller zone for state and transport', async () => {
+    RoonService.getSelectedZoneId.mockReturnValue('zone-9');
+    expect((await handlers[CHANNELS.GET_STATE]()).lastZoneId).toBe('zone-9');
+
+    const zone = { zone_id: 'zone-9' };
+    const transport = { control: vi.fn((_z, _a, cb) => cb(false)) };
+    RoonService.getRawZones.mockReturnValue([{ zone_id: 'zone-1' }, zone]);
+    RoonService.getTransport.mockReturnValue(transport);
+    await handlers[CHANNELS.TRANSPORT_CONTROL]('pause');
+    expect(transport.control.mock.calls[0][0]).toBe(zone);
   });
 });

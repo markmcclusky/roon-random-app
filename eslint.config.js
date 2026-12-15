@@ -14,6 +14,8 @@ export default [
       '.electron-forge/**',
       'explore-*.js',
       'summarize-controls.js',
+      'renderer/vendor/**',
+      'data/**',
     ],
   },
   {
@@ -31,6 +33,7 @@ export default [
         global: 'readonly',
         // Web platform globals available in browsers and Node 18+
         URL: 'readonly',
+        URLSearchParams: 'readonly',
         fetch: 'readonly',
         // Browser globals for renderer
         window: 'readonly',

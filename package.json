@@ -40,7 +40,8 @@
     "test:ui": "vitest --ui",
     "test:run": "vitest run",
     "web": "node server/index.js",
-    "web:dev": "NODE_ENV=development node server/index.js"
+    "web:dev": "NODE_ENV=development node server/index.js",
+    "vendor": "node tools/vendor-react.js"
   },
   "engines": {
     "node": ">=16.0.0",

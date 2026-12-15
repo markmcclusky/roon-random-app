@@ -79,14 +79,15 @@ describe('requests', () => {
       body: JSON.stringify({
         channel: 'roon:playAlbumByName',
         args: ['Kind of Blue', 'Miles Davis'],
+        zoneId: null,
       }),
     });
   });
 
   test('drops trailing undefined args so optional params stay omitted', async () => {
-    await api.getImage('key', undefined);
+    await api.playRandomAlbumByArtist('Miles Davis', undefined);
     const body = JSON.parse(fetch.mock.calls[0][1].body);
-    expect(body.args).toEqual(['key']);
+    expect(body.args).toEqual(['Miles Davis']);
   });
 
   test('rejects with the server error message', async () => {
@@ -103,6 +104,100 @@ describe('requests', () => {
       },
     });
     await expect(api.getState()).rejects.toThrow('Request failed (502)');
+  });
+});
+
+describe('per-device zone', () => {
+  function makeStorage() {
+    const data = new Map();
+    return {
+      getItem: vi.fn(key => data.get(key) ?? null),
+      setItem: vi.fn((key, value) => data.set(key, value)),
+    };
+  }
+
+  const sentZone = call => JSON.parse(call[1].body).zoneId;
+
+  test('remembers the selected zone and sends it with every request', async () => {
+    const storage = makeStorage();
+    const deviceApi = createWebRoonApi({
+      fetch,
+      WebSocket: FakeWebSocket,
+      location: { protocol: 'http:', host: 'x' },
+      storage,
+    });
+
+    await deviceApi.transportControl('play');
+    expect(sentZone(fetch.mock.calls[0])).toBeNull();
+
+    await deviceApi.selectZone('kitchen');
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({
+      channel: 'roon:selectZone',
+      args: ['kitchen'],
+      zoneId: 'kitchen',
+    });
+
+    await deviceApi.transportControl('pause');
+    expect(sentZone(fetch.mock.calls[2])).toBe('kitchen');
+  });
+
+  test('devices with separate storage keep separate zones', async () => {
+    const phone = createWebRoonApi({
+      fetch,
+      WebSocket: FakeWebSocket,
+      location: { protocol: 'http:', host: 'x' },
+      storage: makeStorage(),
+    });
+    const laptop = createWebRoonApi({
+      fetch,
+      WebSocket: FakeWebSocket,
+      location: { protocol: 'http:', host: 'x' },
+      storage: makeStorage(),
+    });
+
+    await phone.selectZone('kitchen');
+    await laptop.selectZone('office');
+    await phone.seek(10);
+    await laptop.seek(20);
+
+    expect(sentZone(fetch.mock.calls[2])).toBe('kitchen');
+    expect(sentZone(fetch.mock.calls[3])).toBe('office');
+  });
+
+  test('works when storage is unavailable or throws', async () => {
+    const blocked = createWebRoonApi({
+      fetch,
+      WebSocket: FakeWebSocket,
+      location: { protocol: 'http:', host: 'x' },
+      storage: {
+        getItem: () => {
+          throw new Error('SecurityError');
+        },
+        setItem: () => {
+          throw new Error('SecurityError');
+        },
+      },
+    });
+    await blocked.selectZone('kitchen');
+    expect(sentZone(fetch.mock.calls[0])).toBeNull();
+  });
+});
+
+describe('getImage', () => {
+  test('returns a cacheable image URL without calling the server', async () => {
+    expect(await api.getImage('abc123')).toBe('/api/image/abc123');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  test('adds size options as query parameters', async () => {
+    expect(await api.getImage('abc', { width: 300, height: 300 })).toBe(
+      '/api/image/abc?width=300&height=300'
+    );
+  });
+
+  test('returns null for a missing key', async () => {
+    expect(await api.getImage('')).toBeNull();
+    expect(await api.getImage(null)).toBeNull();
   });
 });
 

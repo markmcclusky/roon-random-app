@@ -40,6 +40,7 @@ export const METHODS = {
 };
 
 const INVOKE_URL = '/api/invoke';
+const ZONE_STORAGE_KEY = 'roonRandomAlbum.zoneId';
 const EVENTS_PATH = '/api/events';
 const RECONNECT_MIN_MS = 1000;
 const RECONNECT_MAX_MS = 10000;
@@ -64,14 +65,38 @@ export function trimTrailingUndefined(args) {
  * @param {Function} env.fetch
  * @param {Function} env.WebSocket
  * @param {Object} env.location - window.location
+ * @param {Object} [env.storage] - window.localStorage (remembers this device's zone)
  * @returns {Object} window.roon-compatible API
  */
-export function createWebRoonApi({ fetch, WebSocket, location }) {
+export function createWebRoonApi({ fetch, WebSocket, location, storage }) {
+  // Each browser controls its own zone. It is remembered in localStorage and
+  // sent with every request; the server falls back to the last zone selected
+  // anywhere when this device hasn't chosen one.
+  function readZoneId() {
+    try {
+      return storage?.getItem(ZONE_STORAGE_KEY) || null;
+    } catch {
+      return null; // storage blocked (e.g. some private browsing modes)
+    }
+  }
+
+  function saveZoneId(zoneId) {
+    try {
+      storage?.setItem(ZONE_STORAGE_KEY, zoneId);
+    } catch {
+      // Not persisted; the server default still applies
+    }
+  }
+
   async function invoke(channel, ...args) {
     const response = await fetch(INVOKE_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ channel, args: trimTrailingUndefined(args) }),
+      body: JSON.stringify({
+        channel,
+        args: trimTrailingUndefined(args),
+        zoneId: readZoneId(),
+      }),
     });
 
     let body = null;
@@ -135,6 +160,25 @@ export function createWebRoonApi({ fetch, WebSocket, location }) {
     api[method] = (...args) => invoke(channel, ...args);
   }
 
+  // Remember the zone locally first, so the call itself (which emits now
+  // playing for the new zone) and every later call use this device's zone
+  api.selectZone = async zoneId => {
+    if (typeof zoneId === 'string' && zoneId) saveZoneId(zoneId);
+    return invoke(METHODS.selectZone, zoneId);
+  };
+
+  // Album art is served as cacheable image URLs rather than data URLs.
+  // The renderer only uses the result as an <img src> / CSS url().
+  api.getImage = async (imageKey, options = {}) => {
+    if (!imageKey) return null;
+    const params = new URLSearchParams();
+    for (const name of ['width', 'height', 'scale', 'format']) {
+      if (options?.[name] !== undefined) params.set(name, options[name]);
+    }
+    const query = params.toString();
+    return `/api/image/${encodeURIComponent(imageKey)}${query ? `?${query}` : ''}`;
+  };
+
   api.onEvent = callback => {
     if (typeof callback !== 'function') return () => {};
     listeners.add(callback);
@@ -156,5 +200,6 @@ if (typeof window !== 'undefined' && !window.roon) {
     fetch: window.fetch.bind(window),
     WebSocket: window.WebSocket,
     location: window.location,
+    storage: window.localStorage,
   });
 }

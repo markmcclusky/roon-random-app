@@ -102,6 +102,8 @@ function main() {
       }
       return events;
     },
+    getImage: (imageKey, options) =>
+      RoonService.getImageBytes(imageKey, options),
     getHealth: () => ({
       version,
       paired: !!RoonService.getCore(),
