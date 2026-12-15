@@ -1,12 +1,24 @@
 # Roon Random Album
 
-A desktop application for discovering music through intelligent random album selection from your Roon library. Built with Electron and React, this app connects to your Roon Core to provide weighted genre filtering, artist exploration, and smart session tracking.
+An app for discovering music through intelligent random album selection from your Roon library. It connects to your Roon Core to provide weighted genre filtering, artist exploration, and smart session tracking.
+
+It comes in two versions built from the same code:
+
+- **Desktop app** for macOS and Windows (Electron).
+- **Web app** that runs as a server on your network, in Docker or with Node.js, and works in any browser: phones, tablets and computers.
+
+Both have the same features and can be used side by side.
 
 ## Table of Contents
 
 - [Features](#features)
 - [Screenshots](#screenshots)
 - [Installation](#installation)
+  - [Which version?](#which-version)
+  - [Desktop app](#desktop-app)
+  - [Web app with Docker](#web-app-with-docker)
+  - [Web app with Node.js](#web-app-with-nodejs)
+  - [Build from source](#build-from-source)
 - [Setup](#setup)
 - [Usage](#usage)
 - [Architecture](#architecture)
@@ -73,7 +85,18 @@ A desktop application for discovering music through intelligent random album sel
 
 - **Clean Design**: Adaptive light/dark theme based on system preferences
 - **Activity Feed**: Visual history of recently played albums from the app with replay functionality, persists across sessions
-- **Responsive Layout**: Three-column grid optimizing space for different content types
+- **Responsive Layout**: Three columns on desktop, two on tablets and narrow windows, and a tabbed layout on phones (Now Playing, Genres, Activity) with a Play Random Album button always in reach
+- **Touch Friendly**: Larger controls, progress bar and volume slider on touch screens
+
+### 🌐 Web App
+
+> **New in v2.0.0**
+
+- **Any Device**: Use the app from any browser on your network, including phones and tablets
+- **Per-Device Zones**: Each device remembers its own zone, so your phone can control the kitchen while your laptop controls the office
+- **Home Screen App**: Add it to your iPhone or Android home screen for a full-screen app icon
+- **Docker Image**: One container for Intel and ARM machines (Apple Silicon Macs, Raspberry Pi, most NAS devices)
+- **Live Updates**: Now Playing and track progress update instantly on every connected device
 
 ### ⌨️ Keyboard Shortcuts
 
@@ -88,7 +111,7 @@ A desktop application for discovering music through intelligent random album sel
 - `R` - Play random album (respects genre filters and artist exclusions)
 - `A` - More from current artist (intelligent cycling through discography)
 
-**Note**: Keyboard shortcuts work when the app window is focused.
+**Note**: Keyboard shortcuts work when the app window (or browser tab) is focused.
 
 ## Screenshots
 
@@ -115,34 +138,41 @@ _The app features a clean three-column layout with adaptive light/dark theme bas
 ![Manual Connection](screenshots/manualconfig.png)
 
 ![Connection Settings](screenshots/connectionsettings.png)
-  
-
 
 ## Installation
 
-### System Requirements
+### Which version?
 
-- **macOS**: 12.0 (Monterey) or later
-- **Windows**: Windows 10 (64-bit) or later
-- **Roon**: Active Roon subscription and Roon Core running on your network
+|                    | Desktop app            | Web app                                                 |
+| ------------------ | ---------------------- | ------------------------------------------------------- |
+| **Runs on**        | Your Mac or Windows PC | A computer, NAS or Raspberry Pi that's always on        |
+| **Use it from**    | That computer          | Any browser on your network: phones, tablets, computers |
+| **Install**        | Download and open      | Docker (recommended) or Node.js                         |
+| **Roon extension** | Roon Random Album      | Roon Random Album (Web)                                 |
 
-### Option 1: Download Pre-built Releases
+### Requirements
+
+- **Roon**: Active Roon subscription and a Roon Core running on your network
+- **Desktop app**: macOS 12.0 (Monterey) or later, or Windows 10 (64-bit) or later
+- **Web app**: Docker, or Node.js 20 or later; any modern browser to use it
+
+### Desktop App
 
 #### macOS
 
-1. Download the appropriate `.dmg` file from the [Releases](https://github.com/markmcc/roon-random-app/releases) page:
+1. Download the appropriate `.dmg` file from the [Releases](https://github.com/markmcclusky/roon-random-app/releases) page:
    - **Apple Silicon (M1/M2/M3/M4)**: Download the `-arm64.dmg` file
    - **Intel Macs**: Download the `-x64.dmg` file
 2. Open the DMG and drag the app to your Applications folder
 3. Launch "Roon Random Album" from Applications
 
-The macOS app is signed and notarized, and should launch without issues. If launch is blocked, go to System Preferences > Security & Privacy > General tab, where you should see a message about the blocked app with an "Open Anyway" button.
+The macOS app is signed and notarized, and should launch without issues. If launch is blocked, go to System Settings > Privacy & Security, where you should see a message about the blocked app with an "Open Anyway" button.
 
 If you get an error message stating that the app is damaged and can't be opened, it's been blocked by Gatekeeper. Go to the terminal and run: `xattr -dr com.apple.quarantine /path/to/Roon\ Random\ Album.app` which should clear the error and allow you to launch.
 
 #### Windows
 
-1. Download the `.msi` file from the [Releases](https://github.com/markmcc/roon-random-app/releases) page
+1. Download the `.msi` file from the [Releases](https://github.com/markmcclusky/roon-random-app/releases) page
    - File name format: `Roon-Random-Album-x.x.x.msi` (e.g., `Roon-Random-Album-1.8.0.msi`)
 2. Double-click the MSI file to launch the installer wizard
    - **Note**: Windows SmartScreen may show a warning. The app is built and packaged automatically but does not include an EV code signing certificate. This is normal for open-source Electron apps.
@@ -156,47 +186,113 @@ If you get an error message stating that the app is damaged and can't be opened,
 
 **Alternative**: Download the Windows ZIP file for a portable installation without an installer.
 
-### Option 2: Build from Source
+### Web App with Docker
+
+The image is published at `ghcr.io/markmcclusky/roon-random-app` and runs on Intel and ARM machines.
+
+**1. Find your Roon Core's IP address.** In Roon, open **Settings > About**, or look it up in your router.
+
+**2. Start the container.** Either with `docker run`:
+
+```bash
+docker run -d \
+  --name roon-random-album \
+  --restart unless-stopped \
+  -p 3000:3000 \
+  -e ROON_HOST=192.168.1.10 \
+  -v roon-random-data:/data \
+  ghcr.io/markmcclusky/roon-random-app:latest
+```
+
+Or with Docker Compose: download [`docker-compose.yml`](docker-compose.yml), set `ROON_HOST` to your Core's address, and run:
+
+```bash
+docker compose up -d
+```
+
+**3. Enable the extension.** In Roon, open **Settings > Extensions** and enable **Roon Random Album (Web)**. You only do this once; the pairing is saved in the data volume.
+
+**4. Open the app** at `http://<ip-of-the-docker-machine>:3000` on any device on your network. On iPhone, use Safari's **Share > Add to Home Screen** for a full-screen app icon.
+
+#### Docker settings
+
+| Variable    | Default | Description                                                                    |
+| ----------- | ------- | ------------------------------------------------------------------------------ |
+| `ROON_HOST` | (none)  | Roon Core IP address. Without it, the server uses auto-discovery (Linux only). |
+| `ROON_PORT` | `9330`  | Roon Core extension port. Rarely needs changing.                               |
+| `PORT`      | `3000`  | Port the web server listens on inside the container.                           |
+
+- **Different port:** change the left side of the port mapping, for example `-p 8080:3000`.
+- **Data:** settings, activity history and the Roon pairing are kept in `/data`. Keep the volume, or you'll need to enable the extension in Roon again.
+- **Updating:** `docker pull ghcr.io/markmcclusky/roon-random-app:latest`, then recreate the container (`docker compose up -d` with Compose). Your data volume is kept.
+
+#### Docker Desktop on Mac and Windows
+
+- **Set `ROON_HOST`.** Docker Desktop runs containers in a virtual machine, so Roon's auto-discovery can't reach them.
+- **Mac: allow Local Network access.** On macOS 15 and later, Docker Desktop needs permission to reach devices on your network: **System Settings > Privacy & Security > Local Network > Docker**. Without it, the app can't reach your Core.
+- **Start on login.** Turn on **Start Docker Desktop when you sign in** so the app comes back after a restart.
+
+#### Linux: auto-discovery
+
+On Linux you can leave out `ROON_HOST` and let the app find your Core, if the container uses the host's network:
+
+```bash
+docker run -d --name roon-random-album --restart unless-stopped \
+  --network host -v roon-random-data:/data \
+  ghcr.io/markmcclusky/roon-random-app:latest
+```
+
+There's no port mapping with host networking; the app is on port 3000 (change it with `-e PORT=8080`).
+
+See [DOCKER.md](DOCKER.md) for building the image yourself and more troubleshooting.
+
+### Web App with Node.js
+
+To run the web app without Docker, with Node.js 20 or later:
+
+```bash
+git clone https://github.com/markmcclusky/roon-random-app.git
+cd roon-random-app
+npm install
+ROON_HOST=192.168.1.10 npm run web
+```
+
+Then enable **Roon Random Album (Web)** in Roon and open `http://<this-computer's-ip>:3000`. The server prints its addresses when it starts. Data is stored in `./data` (change it with `DATA_DIR`). Leave out `ROON_HOST` to use auto-discovery.
+
+### Build from Source
 
 ```bash
 # Clone the repository
-git clone https://github.com/markmcc/roon-random-app.git
+git clone https://github.com/markmcclusky/roon-random-app.git
 cd roon-random-app
 
 # Install dependencies
 npm install
 
-# Run in development mode
+# Desktop app in development mode
 npm run dev
 
-# Or build for production
+# Web app in development mode
+npm run web:dev
+
+# Build desktop installers
 npm run make
+
+# Build the Docker image
+docker build -t roon-random-album .
 ```
-
-### Option 3: Web App in Docker
-
-Run the app as a server on your network and use it from any browser,
-including phones and tablets:
-
-```bash
-docker run -d --name roon-random-album --restart unless-stopped \
-  -p 3000:3000 -e ROON_HOST=<your-core-ip> -v roon-random-data:/data \
-  ghcr.io/markmcclusky/roon-random-app:latest
-```
-
-Then enable **Roon Random Album (Web)** in Roon → Settings → Extensions and
-open `http://<docker-host-ip>:3000`. See [DOCKER.md](DOCKER.md) for Docker
-Desktop on Mac, Linux auto-discovery, and troubleshooting.
 
 ## Setup
 
 ### First Launch
 
-1. Start the app
+1. Start the app (desktop), or start the server and open it in a browser (web)
 2. Ensure your Roon Core is running on the same network
-3. The app will automatically discover and attempt to pair with your Roon Core
-4. Authorize the connection in Roon (Settings > Extensions)
+3. The app will automatically discover (or, with `ROON_HOST`, connect to) your Roon Core
+4. Authorize the connection in Roon (Settings > Extensions): **Roon Random Album** for the desktop app, **Roon Random Album (Web)** for the web app
 5. Select your preferred output zone from the dropdown
+
+**Web app zones:** each device remembers its own zone. A device that hasn't chosen one starts with the zone chosen most recently on any device.
 
 ### Pairing with Roon
 
@@ -220,6 +316,8 @@ If auto-discovery doesn't work (VPN, complex network, firewall), use manual conn
 
 The app will remember your settings. Switch back to auto-discovery anytime via the dropdown.
 
+**Web app:** set the Core's address with the `ROON_HOST` environment variable instead. It's applied every time the server starts, so it takes priority over changes made in the dropdown.
+
 ## Usage
 
 ### Basic Operation
@@ -227,6 +325,10 @@ The app will remember your settings. Switch back to auto-discovery anytime via t
 1. **Select Genres** (optional): Click genres in the center panel to select/deselect them for filtering
 2. **Choose Output Zone**: Select your desired audio output from the toolbar dropdown
 3. **Play Random Album**: Click the dice button or press `R` to start playback
+
+### On Phones
+
+The phone layout shows one panel at a time. Use the tabs at the bottom to switch between **Now Playing**, **Genres** and **Activity**. The **Play Random Album** button sits above the tabs on every panel, and the Genres tab shows how many genres you've selected. Starting an album switches to Now Playing.
 
 ### Genre Filtering
 
@@ -285,30 +387,43 @@ The app will remember your settings. Switch back to auto-discovery anytime via t
 
 ### Technology Stack
 
-- **Frontend**: React 18 with vanilla JavaScript (no JSX compilation)
-- **Backend**: Electron main process with Node.js
+- **Frontend**: React 18 with vanilla JavaScript (no JSX compilation, no build step); React is bundled with the app
+- **Desktop Backend**: Electron main process with Node.js
+- **Web Backend**: Node.js HTTP server with a WebSocket for live updates
 - **Roon Integration**: Official Roon Labs API packages
-- **Storage**: electron-store for persistent settings
-- **Styling**: CSS custom properties with system theme adaptation
+- **Storage**: electron-store (desktop) and conf (web) for persistent settings
+- **Styling**: CSS custom properties with system theme adaptation and responsive layouts
+
+Both versions share the same Roon service, request handlers and user interface. Only the way the interface talks to the backend differs: Electron IPC in the desktop app, HTTP and WebSocket in the web app.
 
 ### Project Structure
 
 ```
-├── main.js              # Electron main process entry point
-├── roonService.js       # Core Roon API integration
-├── ipcHandlers.js       # IPC communication bridge
-├── preload.cjs          # Secure renderer-main communication
+├── roonService.js         # Core Roon API integration (shared)
+├── handlers.js            # Request handlers with validation (shared)
+├── storeDefaults.js       # Default settings (shared)
+├── main.js                # Desktop: Electron main process entry point
+├── ipcHandlers.js         # Desktop: registers handlers over Electron IPC
+├── preload.cjs            # Desktop: secure renderer-main bridge
+├── server/
+│   ├── index.js           # Web: server entry point and settings
+│   └── app.js             # Web: HTTP API, WebSocket, images, static files
 ├── renderer/
-│   ├── index.html       # Main UI template
-│   └── index.js         # React application logic
-├── assets/              # Application icons and resources
-└── forge.config.cjs     # Electron Forge build configuration
+│   ├── index.html         # UI template and styles
+│   ├── index.js           # React application logic
+│   ├── webBridge.js       # Web: browser version of the preload bridge
+│   ├── components/        # React components
+│   └── vendor/            # Bundled React
+├── Dockerfile             # Web app image
+├── docker-compose.yml     # Example Docker Compose setup
+├── assets/                # Application icons and resources
+└── forge.config.cjs       # Electron Forge build configuration
 ```
 
 ### Key Components
 
 - **Roon Service**: Handles all music library operations and playback
-- **IPC Layer**: Secure communication between UI and music services
+- **Handler Layer**: Validated requests from the UI, served over Electron IPC or HTTP
 - **Session Management**: Tracks played albums and preferences
 - **Genre Engine**: Weighted random selection with caching
 - **Transport Integration**: Real-time playback control and status
@@ -322,13 +437,19 @@ The app automatically saves:
 - Roon Core pairing tokens
 - Last selected output zone
 - Genre filter preferences
-- Window position and size
+- Excluded artists
+- Activity feed
+- Connection settings
 
 ### Data Storage
 
 - **macOS**: `~/Library/Application Support/Roon Random Album/`
 - **Windows**: `%LOCALAPPDATA%\RoonRandomAlbum\`
+- **Web app (Docker)**: the `/data` volume
+- **Web app (Node.js)**: `./data` in the project folder, or the `DATA_DIR` folder
 - **Config File**: `config.json` contains all persistent state
+
+The web app's zone choice is saved in each browser, not on the server.
 
 ## Development
 
@@ -341,15 +462,18 @@ npm --version   # Should be 8.0.0 or higher
 
 ### Technical Requirements
 
-- **Node.js**: 16.0.0 or higher (18.x or 20.x recommended for development)
+- **Node.js**: 16.0.0 or higher for the desktop app; 20 or higher for the web app (20.x or 22.x recommended for development)
 - **npm**: 8.0.0 or higher
 - **Electron**: 30.x (automatically installed with dependencies)
 - **Roon Core**: Active Roon subscription and Roon Core running on your network
 
 ### Available Scripts
 
-- `npm start` - Run the app in production mode
-- `npm run dev` - Run with development debugging enabled
+- `npm start` - Run the desktop app in production mode
+- `npm run dev` - Run the desktop app with development debugging enabled
+- `npm run web` - Run the web app server
+- `npm run web:dev` - Run the web app server with debug logging
+- `npm run vendor` - Refresh the bundled React files after upgrading React
 - `npm run make` - Build distributable packages
 - `npm run package` - Package without creating installers
 - `npm test` - Run tests in watch mode
@@ -363,10 +487,13 @@ npm --version   # Should be 8.0.0 or higher
 ### Building Distribution
 
 ```bash
-npm run make
+npm run make                          # desktop installers
+docker build -t roon-random-album .   # web app image
 ```
 
-Creates platform-specific installers:
+Pushing a version tag (e.g. `v2.0.0`) runs GitHub Actions that build the signed desktop apps for a release and publish the multi-architecture Docker image to `ghcr.io`.
+
+The desktop build creates:
 
 **macOS:**
 
@@ -406,6 +533,10 @@ Test files are located in the `test/` directory and cover:
 - Text formatting utilities (`formatting.test.js`)
 - Error handling classes (`AppError.test.js`)
 - Activity service integration (`ActivityService.test.js`)
+- Request handlers (`handlers.test.js`)
+- Web server and browser bridge (`server.test.js`, `webBridge.test.js`)
+- Per-device zones, image handling and browse locking (`roonZones.test.js`, `roonImages.test.js`, `browseLock.test.js`)
+- Docker image contents (`dockerignore.test.js`)
 
 ## Troubleshooting
 
@@ -415,6 +546,13 @@ Test files are located in the `test/` directory and cover:
 - Check that both devices are on the same network
 - Restart the app if pairing fails
 - Verify firewall settings allow local network communication
+
+### Web App Issues
+
+- **Extension doesn't appear in Roon:** the server can't reach your Core. Check `ROON_HOST`, that both machines are on the same network, and on a Mac, Docker's Local Network permission
+- **Check the server:** `docker logs roon-random-album` shows the connection to your Core, and `http://<host>:3000/api/health` returns `"paired": true` once the extension is enabled
+- **Page won't load on your phone:** use the computer's network IP address, not `localhost`, and make sure the phone is on the same network
+- **Shows "Disconnected":** the browser lost its connection to the server; it reconnects automatically when the server is back
 
 ### Audio Playback
 
@@ -446,10 +584,14 @@ Test files are located in the `test/` directory and cover:
 
 ### Security
 
-- Content Security Policy prevents code injection
-- Sandboxed renderer with controlled IPC communication
-- No network access from renderer process
-- Secure token storage with OS-level encryption
+- Content Security Policy prevents code injection; no scripts load from outside the app
+- Sandboxed renderer with controlled IPC communication (desktop)
+- No network access from renderer process (desktop)
+- Secure token storage with OS-level encryption (desktop)
+- All requests are validated, and the web server rejects requests from other websites
+- The web app runs as a non-root user in Docker
+
+**The web app has no login.** Anyone who can reach its port can control your Roon playback, so keep it on your home network and don't forward the port on your router.
 
 ## License
 
@@ -470,12 +612,12 @@ For issues or questions:
 
 - Check existing GitHub issues
 - Verify Roon Core connectivity first
-- Include app version and OS version (macOS or Windows) in reports
+- Include the app version, which version you use (desktop or web), and your OS or Docker setup in reports
 - Console logs help diagnose connection problems
 
 ## Acknowledgments
 
-- Built with [Electron](https://electronjs.org/) and [React](https://reactjs.org/)
+- Built with [Electron](https://electronjs.org/), [React](https://reactjs.org/) and [ws](https://github.com/websockets/ws)
 - Integrates with [Roon Labs API](https://github.com/RoonLabs/)
 - Uses official Roon API packages under Apache 2.0 license
 
