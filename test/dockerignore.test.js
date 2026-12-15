@@ -43,7 +43,8 @@ function collectLocalImports(entry, seen = new Set()) {
   seen.add(entry);
   const source = fs.readFileSync(path.join(root, entry), 'utf8');
   for (const match of source.matchAll(/from\s+'(\.{1,2}\/[^']+)'/g)) {
-    const target = path.normalize(path.join(path.dirname(entry), match[1]));
+    // POSIX paths, as in .dockerignore (path.join would use backslashes on Windows)
+    const target = path.posix.join(path.posix.dirname(entry), match[1]);
     collectLocalImports(target, seen);
   }
   return seen;
