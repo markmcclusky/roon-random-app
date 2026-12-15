@@ -1,0 +1,32 @@
+# Roon Random Album - web app
+#
+# 1. Set ROON_HOST to your Roon Core's IP address (Roon → Settings → About).
+# 2. docker compose up -d
+# 3. In Roon → Settings → Extensions, enable "Roon Random Album (Web)".
+# 4. Open http://<this-machine's-ip>:3000 on any device on your network.
+#
+# See DOCKER.md for details.
+
+services:
+  roon-random-album:
+    image: ghcr.io/markmcclusky/roon-random-app:latest
+    build: .
+    container_name: roon-random-album
+    restart: unless-stopped
+    ports:
+      - '3000:3000'
+    environment:
+      # Your Roon Core's IP address. Required on Docker Desktop (macOS and
+      # Windows), where auto-discovery can't reach your network.
+      ROON_HOST: '192.168.1.10'
+      # ROON_PORT: '9330'
+    volumes:
+      # Settings, activity history and the Roon pairing token
+      - roon-random-data:/data
+
+    # Linux only: to use Roon auto-discovery instead of ROON_HOST, remove
+    # "ports" and ROON_HOST above and uncomment this line.
+    # network_mode: host
+
+volumes:
+  roon-random-data:

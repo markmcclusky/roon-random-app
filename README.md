@@ -173,6 +173,21 @@ npm run dev
 npm run make
 ```
 
+### Option 3: Web App in Docker
+
+Run the app as a server on your network and use it from any browser,
+including phones and tablets:
+
+```bash
+docker run -d --name roon-random-album --restart unless-stopped \
+  -p 3000:3000 -e ROON_HOST=<your-core-ip> -v roon-random-data:/data \
+  ghcr.io/markmcclusky/roon-random-app:latest
+```
+
+Then enable **Roon Random Album (Web)** in Roon → Settings → Extensions and
+open `http://<docker-host-ip>:3000`. See [DOCKER.md](DOCKER.md) for Docker
+Desktop on Mac, Linux auto-discovery, and troubleshooting.
+
 ## Setup
 
 ### First Launch
