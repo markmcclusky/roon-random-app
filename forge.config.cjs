@@ -13,6 +13,23 @@ module.exports = {
     appCategoryType: 'public.app-category.music',
     icon: 'assets/icon',
     appCopyright: `Copyright © ${new Date().getFullYear()} ${packageJson.author.name}`,
+    // Leave out files the desktop app doesn't use. Most important is data/,
+    // the web server's local config and Roon token, which must never ship.
+    // (Added to Electron Packager's defaults, which skip .git and out/.)
+    ignore: [
+      /^\/data(\/|$)/,
+      /^\/server(\/|$)/,
+      /^\/test(\/|$)/,
+      /^\/tools(\/|$)/,
+      /^\/coverage(\/|$)/,
+      /^\/screenshots(\/|$)/,
+      /^\/\.(github|claude|vscode)(\/|$)/,
+      /^\/(Dockerfile|\.dockerignore|docker-compose\.yml)$/,
+      /^\/[^/]+\.md$/,
+      /^\/explore-[^/]*$/,
+      /^\/(roon-api-surface|roon-controls-summary)\.json$/,
+      /^\/--/,
+    ],
     // Enable signing and notarization for CI/CD
     osxSign: process.env.CI
       ? {
