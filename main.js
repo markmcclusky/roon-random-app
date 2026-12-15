@@ -19,11 +19,29 @@ import { registerIpcHandlers } from './ipcHandlers.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+/**
+ * Sends a 'roon:event' payload to the renderer, if a live window exists.
+ * Resolves mainWindow at call time so a re-created window keeps receiving events.
+ * @param {Object} payload - Event data
+ */
+function emitToRenderer(payload) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const contents = mainWindow.webContents;
+  if (!contents || contents.isDestroyed()) return;
+
+  try {
+    contents.send('roon:event', payload);
+  } catch (error) {
+    console.warn('[emit] Failed to send IPC event:', error?.message || error);
+  }
+}
+
 // Electron capabilities supplied to the Roon service.
 const roonRuntime = {
   dataDirectory: app.getPath('userData'),
   appVersion: app.getVersion(),
   safeStorage,
+  emit: emitToRenderer,
 };
 
 // Application window configuration
@@ -124,11 +142,11 @@ function handleAppReady() {
  */
 function initializeBackendServices() {
   try {
-    // Initialize Roon service with window and store references
-    initializeRoonService(mainWindow, store, roonRuntime);
+    // Initialize Roon service with store and Electron runtime capabilities
+    initializeRoonService(store, roonRuntime);
 
     // Register all IPC handlers for UI communication
-    registerIpcHandlers(store, mainWindow);
+    registerIpcHandlers(store, emitToRenderer);
 
     console.log('Backend services initialized successfully');
   } catch (error) {

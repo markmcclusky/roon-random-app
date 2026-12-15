@@ -294,27 +294,20 @@ let isProcessingArtistQueue = false;
 const MAX_ARTIST_QUEUE_SIZE = 3; // Prevent queue overflow from repeated clicks
 
 // IPC communication
-let mainWindow = null;
 let store = null;
 
 // ==================== HELPER FUNCTIONS ====================
 
 /**
- * Sends an event to the renderer process
+ * Sends an event to connected UIs via the runtime-supplied emitter
  * @param {Object} payload - Event data to send
  */
 function emitEvent(payload) {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
-  const contents = mainWindow.webContents;
-  if (!contents || contents.isDestroyed()) return;
-
+  if (!runtime?.emit) return;
   try {
-    contents.send('roon:event', payload);
+    runtime.emit(payload);
   } catch (error) {
-    console.warn(
-      '[emitEvent] Failed to send IPC event:',
-      error?.message || error
-    );
+    console.warn('[emitEvent] Failed to emit event:', error?.message || error);
   }
 }
 
@@ -2330,17 +2323,18 @@ export function switchConnectionMode(mode, host = null, port = 9330) {
 
 /**
  * Initializes the Roon service with required dependencies
- * @param {Object} window - Main window instance for IPC
- * @param {Object} storeInstance - Electron store instance
- * @param {Object} runtimeAdapter - Required dataDirectory, appVersion, and safeStorage capabilities
+ * @param {Object} storeInstance - Persistent store with get/set
+ * @param {Object} runtimeAdapter - Required capabilities:
+ *   dataDirectory {string}, appVersion {string},
+ *   safeStorage {Object} (Electron-compatible; isEncryptionAvailable() may return false),
+ *   emit {Function} (payload => void) sends events to connected UIs
  */
-export function initialize(window, storeInstance, runtimeAdapter) {
+export function initialize(storeInstance, runtimeAdapter) {
   runtime = runtimeAdapter;
   ROON_DATA_DIR = runtime.dataDirectory;
   ROON_CONFIG_PATH = path.join(ROON_DATA_DIR, 'config.json');
   safeStorage = runtime.safeStorage;
 
-  mainWindow = window;
   store = storeInstance;
   connectToRoon();
 }

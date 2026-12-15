@@ -45,9 +45,10 @@ beforeEach(async () => {
       encryptString: vi.fn(() => ciphertext),
       decryptString: vi.fn(() => JSON.stringify(tokens)),
     },
+    emit: vi.fn(),
   };
   const service = await import('../roonService.js');
-  service.initialize(null, { get: vi.fn() }, runtime);
+  service.initialize({ get: vi.fn() }, runtime);
   options = RoonApi.mock.calls[0][0];
 });
 
